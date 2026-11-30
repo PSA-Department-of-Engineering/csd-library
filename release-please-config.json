@@ -28,6 +28,11 @@
       "extra-files": [
         { "type": "toml", "path": "pyproject.toml", "jsonpath": "$.project.version" }
       ]
+    },
+    "junit-intent": {
+      "release-type": "maven",
+      "component": "junit-intent",
+      "skip-snapshot": true
     }
   }
 }
