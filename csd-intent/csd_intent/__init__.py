@@ -1,7 +1,7 @@
 """csd-intent - cross-runtime auditor for CSD intent specifications.
 
 Validates intent.yaml against CSD-INTENT-01 (schema check), confirms every
-@intent / intent() marker references a real claim (orphan check), and reports
+@intent / intent() / @Intent marker references a real claim (orphan check), and reports
 unattested claims by walking every test file in the project (coverage check).
 
 Nested projects: a repo may contain nested intent projects (a subdirectory with its

@@ -1,10 +1,11 @@
-"""Multi-language walker that finds @intent / intent() markers in test files.
+"""Multi-language walker that finds @intent / intent() / @Intent markers in test files.
 
-Two strategies:
+Three strategies:
   - .py    → AST walk for @intent("INT-...") decorators on test_ functions
   - .ts/.tsx/.js/.jsx/.mts/.cts → regex for intent('INT-...', name, fn) calls
+  - .java  → token scan for @Intent("INT-...") annotations on test methods
 
-Both produce {claim_id: [test_ref, ...]} where test_ref is "<rel-path>::<name>".
+All produce {claim_id: [test_ref, ...]} where test_ref is "<rel-path>::<name>".
 """
 
 from __future__ import annotations
@@ -14,9 +15,14 @@ import re
 from collections.abc import Iterable
 from pathlib import Path
 
+from .java_markers import collect_java_markers
+
 __all__ = [
     "DEFAULT_EXCLUDE_DIRS",
     "INTENT_FILENAME",
+    "JAVA_BUILD_DIRS",
+    "JAVA_EXT",
+    "JAVA_TEST_FILE_RE",
     "JS_EXTS",
     "PY_EXT",
     "TEST_FILE_RE",
@@ -43,6 +49,15 @@ DEFAULT_EXCLUDE_DIRS = frozenset(
 
 PY_EXT = ".py"
 JS_EXTS = frozenset({".ts", ".tsx", ".js", ".jsx", ".mts", ".cts"})
+JAVA_EXT = ".java"
+
+# The class names Maven's Surefire and Failsafe plugins run by default.
+JAVA_TEST_FILE_RE = re.compile(r"^(Test.*|.*Tests?|.*TestCase|IT.*|.*IT|.*ITCase)$")
+
+# Maven's output directory: a directory of this name beside a pom.xml. A Java file
+# below it is a copy a build left behind, so it is never read; a Java package of the
+# same name is read, and Python and JS/TS files there are read as before.
+JAVA_BUILD_DIRS = frozenset({"target"})
 
 # A directory that contains this file (other than the scan root) is a *nested
 # intent project* - a separate project boundary. The marker walk must not descend
@@ -83,15 +98,20 @@ def collect_attestations(
         for path in _walk_files(base, exclude_dirs, respect_nested_projects):
             if not _is_test_file(path):
                 continue
+            rel_path = path.relative_to(base)
+            if path.suffix == JAVA_EXT and _in_maven_output(base, rel_path.parts):
+                continue
             try:
                 text = path.read_text(encoding="utf-8")
             except (OSError, UnicodeDecodeError):
                 continue
-            rel = path.relative_to(base).as_posix()
+            rel = rel_path.as_posix()
             if path.suffix == PY_EXT:
                 _collect_from_python(text, rel, out)
             elif path.suffix in JS_EXTS:
                 _collect_from_js(text, rel, out)
+            elif path.suffix == JAVA_EXT:
+                _collect_from_java(text, rel, out)
     return out
 
 
@@ -151,11 +171,21 @@ def find_nested_intent_projects(
     return found
 
 
+def _in_maven_output(base: Path, parts: tuple[str, ...]) -> bool:
+    """Does the file at ``base/<parts>`` sit below a build output directory beside a pom.xml?"""
+    for index, part in enumerate(parts[:-1]):
+        if part in JAVA_BUILD_DIRS and base.joinpath(*parts[:index], "pom.xml").is_file():
+            return True
+    return False
+
+
 def _is_test_file(path: Path) -> bool:
     """Is this file a test by conventional naming?"""
     name = path.name
     if path.suffix == PY_EXT:
         return name.startswith("test_") or name.endswith("_test.py")
+    if path.suffix == JAVA_EXT:
+        return bool(JAVA_TEST_FILE_RE.match(path.stem))
     return bool(TEST_FILE_RE.search(name))
 
 
@@ -209,3 +239,9 @@ def _collect_from_js(text: str, rel_path: str, out: dict[str, list[str]]) -> Non
         for cid in ids:
             ref = f"{rel_path}::{name}"
             out.setdefault(cid, []).append(ref)
+
+
+def _collect_from_java(text: str, rel_path: str, out: dict[str, list[str]]) -> None:
+    """Token-scan a .java file for @Intent("INT-...") annotations on test methods."""
+    for cid, method in collect_java_markers(text):
+        out.setdefault(cid, []).append(f"{rel_path}::{method}")
