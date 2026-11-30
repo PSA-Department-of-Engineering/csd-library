@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0](https://github.com/PSA-Department-of-Engineering/csd-library/compare/csd-intent-v1.0.0...csd-intent-v1.1.0) (2026-11-30)
+
+
+### Features
+
+* **csd-intent:** read @Intent markers from Java test sources ([110f124](https://github.com/PSA-Department-of-Engineering/csd-library/commit/110f1246af344a090dfc23d1d452d772691ba354))
+
 ## [1.0.0](https://github.com/PSA-Department-of-Engineering/csd-library/compare/csd-intent-v0.7.0...csd-intent-v1.0.0) (2026-10-15)
 
 
