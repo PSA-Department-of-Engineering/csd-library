@@ -3,21 +3,22 @@
 Cross-runtime audit tool for CSD intent specifications. Validates `intent.yaml`
 against [CSD-INTENT-01](https://github.com/PSA-Department-of-Engineering/cognitive-software-delivery) and confirms every
 runner-bound claim is attested by at least one test marker across **any** test runner -
-pytest, vitest, Playwright, Jest, or anything that uses the standard `intent()`
-/ `@intent()` marker shape.
+pytest, vitest, Playwright, Jest, JUnit, or anything that uses the standard `intent()`
+/ `@intent()` / `@Intent()` marker shape.
 
 This tool is **standalone**. It does not run inside your project's test suite; it
 is invoked separately (CLI, CI step, or pre-commit hook).
 
 ## Why it exists
 
-`pytest-intent`, `vitest-intent`, and `playwright-intent` provide the test-side
-marker helpers - they let a test declare which intent claim it attests. They
+`pytest-intent`, `vitest-intent`, `playwright-intent`, and `junit-intent` provide the
+test-side marker helpers - they let a test declare which intent claim it attests. They
 deliberately know nothing about other runtimes, schema validation, or whether a
 claim is unattested.
 
 `csd-intent` owns the cross-runtime auditing: it walks every test file in the
-project (Python via AST, TS/JS via regex), reads `intent.yaml`, and answers:
+project (Python via AST, TS/JS via regex, Java via a token scan), reads `intent.yaml`,
+and answers:
 
 1. **Schema** - does every claim match CSD-INTENT-01?
 2. **Orphan** - does every test marker reference a real claim?
@@ -137,6 +138,17 @@ reported under each.
 - **JS/TS**: any file matching `*.test.{ts,tsx,js,jsx,mts,cts}` or
   `*.spec.{ts,...}`, scanned by regex for `intent('INT-...', 'name', fn)` calls
   (single-ID and array-of-IDs forms both supported).
+- **Java**: any file named `Test*.java`, `*Test.java`, `*Tests.java`,
+  `*TestCase.java`, `IT*.java`, `*IT.java` or `*ITCase.java` (the names Maven's
+  Surefire and Failsafe plugins run), scanned token by token for
+  `@Intent("INT-...")` or `@Intent({"INT-...", "INT-..."})` on a method that also
+  carries `@Test`, `@ParameterizedTest`, `@RepeatedTest`, `@TestFactory` or
+  `@TestTemplate`, declared in a top-level type or in a nested class marked
+  `@Nested` (the classes JUnit Jupiter runs). The claim id is a string literal in
+  the annotation; a constant or a concatenation is left unread. A marker in a
+  comment, a string or a text block, or on a method of any other nested,
+  anonymous or local class, is never read, and Java files under a `target`
+  directory beside a `pom.xml` (Maven's output) are skipped.
 - **Excluded directories**: `node_modules`, `.venv`, `venv`, `dist`, `build`,
   `.git`, `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.tox`.
 

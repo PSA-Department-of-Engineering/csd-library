@@ -139,3 +139,14 @@ INT-CSD-013:
   rationale: "An audit decides freshness from the specification alone, with no repository history and no model call, so any merge method and any clone depth reads the same judgement."
   test: {scope: integration, component: ReviewReader, type: invariant}
   criticality: critical
+
+INT-CSD-014:
+  version: 1.0.0
+  status: active
+  statement: "Attestations are collected from Java test sources: an @Intent annotation naming claim ids attests them when its method also carries a test annotation (@Test or a JUnit Jupiter sibling), is declared in a top-level type or in a nested class marked @Nested, and sits in a file named by the Surefire and Failsafe conventions; a marker in a comment, a string or a text block, on a method of any other nested, anonymous or local class, or under a Maven module's target directory, MUST NOT be read."
+  rationale: "A Java part's claims are proven by its own tests in the same pass as pytest, vitest and Playwright; a marker on a method no runner collects would count a claim attested that nothing executes."
+  test:
+    scope: unit
+    component: Walker
+    type: behavior
+  criticality: high

@@ -1,0 +1,47 @@
+# A Java project the walker tests audit. It carries its own intent.yaml, so the
+# audit of csd-intent itself treats this folder as a separate project and never
+# reads its markers as its own.
+
+INT-CART-001:
+  version: 1.0.0
+  status: active
+  statement: "A cart total MUST equal the sum of its line totals."
+  rationale: "The total is what the customer pays."
+  test:
+    scope: unit
+    component: Cart
+    type: invariant
+  criticality: critical
+
+INT-CART-002:
+  version: 1.0.0
+  status: active
+  statement: "Adding a line with a quantity below one MUST be refused."
+  rationale: "A cart never holds a line nobody can buy."
+  test:
+    scope: unit
+    component: Cart
+    type: behavior
+  criticality: high
+
+INT-CART-003:
+  version: 1.0.0
+  status: active
+  statement: "Removing the last line MUST leave an empty cart with a zero total."
+  rationale: "An emptied cart is a valid cart."
+  test:
+    scope: unit
+    component: Cart
+    type: behavior
+  criticality: medium
+
+INT-CART-004:
+  version: 1.0.0
+  status: active
+  statement: "A stored cart MUST read back with the lines it was saved with."
+  rationale: "The cart outlives the request that changed it."
+  test:
+    scope: integration
+    component: CartRepository
+    type: contract
+  criticality: high
