@@ -1,12 +1,13 @@
 # csd-library release: a thin caller of the org's reusable library workflow. The
 # release logic lives once in PSA-Department-of-Engineering/ci, so it cannot drift.
 #
-# On push to main, release-please maintains a per-package release PR (npm + Python)
-# from Conventional Commits; merging that PR cuts the tag + GitHub release, publishes
-# the npm packages to the public npm registry, and publishes the Python packages to
-# PyPI (the publish-pypi job below). Day-to-day work still pushes straight to main -
-# the only PR in the flow is release-please's bot-authored release PR. See
-# docs/adr/0002-release-automation.md and docs/adr/0004-public-pypi-distribution.md.
+# On push to main, release-please maintains a per-package release PR (npm, Python and
+# Maven) from Conventional Commits; merging that PR cuts the tag + GitHub release,
+# publishes the npm packages to the public npm registry, the Python packages to PyPI
+# (the publish-pypi job below) and the Maven packages to Maven Central (publish-maven).
+# Day-to-day work still pushes straight to main - the only PR in the flow is
+# release-please's bot-authored release PR. See docs/adr/0002-release-automation.md,
+# docs/adr/0004-public-pypi-distribution.md and docs/adr/0005-maven-central-distribution.md.
 name: release
 
 on:
@@ -21,11 +22,11 @@ on:
       publish-paths:
         description: >-
           Recovery only: JSON array of package dirs (e.g. ["csd-intent"]) to run the
-          PyPI publish for at main's current versions. For a release whose tag was cut
-          but whose upload died on CI plumbing. Not a republish path in the ADR-0003
-          "burned release" sense: PyPI never accepts a filename twice and the job
-          skips existing files, so this can only COMPLETE a stuck release, never
-          reissue one.
+          PyPI or Maven Central publish for at main's current versions. For a release
+          whose tag was cut but whose upload died on CI plumbing. Not a republish path
+          in the ADR-0003 "burned release" sense: PyPI never accepts a filename twice
+          and Maven Central never a published version twice, so this can only
+          COMPLETE a stuck release, never reissue one.
         required: false
         default: ''
 
@@ -35,11 +36,12 @@ jobs:
     # id-token: write is what lets the publish sign a provenance attestation. The
     # called workflow declares it, and a called workflow may request only a SUBSET of
     # its caller's grant - so dropping it here fails the run at creation, not at publish.
+    # No secrets pass to it: it publishes by OIDC and runs on github.token, so the
+    # Maven Central token and signing key reach only publish-maven below.
     permissions:
       contents: write
       pull-requests: write
       id-token: write
-    secrets: inherit
 
   # The one job that lives here rather than in the shared library.yml, out of
   # necessity: PyPI trusted publishing validates the OIDC token's job_workflow_ref
@@ -78,7 +80,7 @@ jobs:
             pipx run build --sdist --wheel
           else
             echo "python=false" >> "$GITHUB_OUTPUT"
-            echo "${{ matrix.path }} has no pyproject.toml (npm package); library.yml's npm job publishes it, nothing to do here."
+            echo "${{ matrix.path }} has no pyproject.toml; its own publish job publishes it, nothing to do here."
           fi
       # No credential, deliberately: each PyPI project names this repo + release.yml
       # as a trusted publisher (pending publishers cover a first release), so PyPI
@@ -92,3 +94,56 @@ jobs:
           packages-dir: ${{ matrix.path }}/dist
           skip-existing: true
           verbose: true
+
+  # Maven Central has no trusted publishing: the Central Portal accepts only a user
+  # token, so this job holds the repository's standing publish credentials (the token
+  # and the OpenPGP key Central requires every file to be signed with), as repository
+  # secrets read by this job alone. The central-publishing plugin uploads the signed
+  # bundle, publishes it automatically and waits until Central reports it published.
+  # Fans out like publish-pypi and skips every directory without a pom.xml.
+  publish-maven:
+    needs: release
+    if: |
+      (github.event_name == 'workflow_dispatch' && inputs.publish-paths != '') ||
+      (needs.release.outputs.paths_released != '' && needs.release.outputs.paths_released != '[]')
+    # GitHub-hosted, like the other publish jobs: a public artifact for a public index.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        path: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.publish-paths || needs.release.outputs.paths_released) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Is ${{ matrix.path }} a Maven package?
+        id: kind
+        run: |
+          if [ -f "${{ matrix.path }}/pom.xml" ]; then
+            echo "maven=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "maven=false" >> "$GITHUB_OUTPUT"
+            echo "${{ matrix.path }} has no pom.xml; its own publish job publishes it, nothing to do here."
+          fi
+      # Writes a settings.xml whose `central` server reads the token from the two
+      # environment variables named here; the values never touch the disk.
+      - name: Set up JDK 17
+        if: steps.kind.outputs.maven == 'true'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          server-id: central
+          server-username: MAVEN_CENTRAL_USERNAME
+          server-password: MAVEN_CENTRAL_PASSWORD
+      # The release profile signs with the key in MAVEN_GPG_KEY (an armored secret key,
+      # read in process, no gpg agent) and deploys through the Central Portal.
+      - name: Publish ${{ matrix.path }} to Maven Central
+        if: steps.kind.outputs.maven == 'true'
+        working-directory: ${{ matrix.path }}
+        env:
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          MAVEN_GPG_KEY: ${{ secrets.MAVEN_GPG_KEY }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
+        run: ./mvnw -B -ntp -Prelease deploy
